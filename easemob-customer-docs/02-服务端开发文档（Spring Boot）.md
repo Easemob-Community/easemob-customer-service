@@ -32,7 +32,9 @@ easemob-customer-service
 │   └── .../assignment
 │       ├── strategy/              # AssignmentStrategy(SPI) + 3 个实现
 │       ├── queue/                 # WaitQueueService（Redis ZSet 排队）
-│       └── service/               # AssignmentService（门面）
+│       ├── entity/                # CsAssignmentStrategy（分配策略配置表）
+│       ├── mapper/                # AssignmentStrategyMapper
+│       └── service/               # AssignmentService（门面）、StrategyConfigService（策略配置读写）
 ├── customer-ai                    # AI 编排
 │   └── .../ai
 │       ├── provider/              # AiProviderAdapter(SPI) + OpenAiAdapter/DifyAdapter...
@@ -430,8 +432,14 @@ public class AssignmentService {
                     .map(s -> s.assign(ctx))
                     .filter(Optional::isPresent).map(Optional::get)
                     .findFirst();
-            if (agent.isEmpty()) {                      // 无可用坐席 → 排队
-                waitQueueService.enqueue(session);
+            if (agent.isEmpty()) {                      // 无可用坐席
+                if (!strategyConfigService.isQueueEnabled()) {   // 排队关闭 → 转留言
+                    messageClient.sendGroupText(session.getAiAccountId(),
+                            session.getGroupId(), "当前暂无人工客服在线，已为您记录留言，请稍候～");
+                    sessionService.close(session.getId(), "SYSTEM", "NO_AGENT_LEAVE_MSG");
+                    return;
+                }
+                waitQueueService.enqueue(session);       // 排队开启 → 入队
                 messageClient.sendGroupText(session.getAiAccountId(),
                         session.getGroupId(), "正在为您排队，当前第 "
                         + waitQueueService.position(session) + " 位，请稍候～");
@@ -693,7 +701,7 @@ public class ExecutorConfig {
 
 - [ ] 建群 → AI 首响 ≤ 3s；② 环信 SDK 消息互通
 - [ ] 回调触发 AI 应答（④⑤⑥）闭环；AI 超时 failover 到备厂家
-- [ ] 关键词「转人工」→ 分配成功入群（③⑦⑧⑨）；无坐席 → 排队话术正确
+- [ ] 关键词「转人工」→ 分配成功入群（③⑦⑧⑨）；无坐席 → 排队开启入队话术 / 排队关闭转留言正确
 - [ ] 熟客优先命中 / 指定 ID 命中 / 平均分配负载均衡正确
 - [ ] 会话结束释放坐席负载；超时自动关闭
 - [ ] 重复回调、重复 start、并发转人工的幂等验证

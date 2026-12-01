@@ -3,6 +3,7 @@ package com.easemob.customer.assignment.service;
 import com.easemob.customer.account.entity.CsAccount;
 import com.easemob.customer.account.service.AccountService;
 import com.easemob.customer.assignment.queue.WaitQueueService;
+import com.easemob.customer.assignment.service.StrategyConfigService;
 import com.easemob.customer.assignment.strategy.AssignContext;
 import com.easemob.customer.assignment.strategy.AssignmentStrategy;
 import com.easemob.customer.common.constant.RedisKeyConstant;
@@ -33,6 +34,7 @@ public class AssignmentService {
 
     private final List<AssignmentStrategy> strategies;
     private final WaitQueueService waitQueueService;
+    private final StrategyConfigService strategyConfigService;
     private final SessionService sessionService;
     private final EasemobGroupClient groupClient;
     private final EasemobMessageClient messageClient;
@@ -71,6 +73,13 @@ public class AssignmentService {
                     log.info("转人工策略未命中, strategy={}, sessionId={}", s.type(), session.getId());
                 }
                 if (agent.isEmpty()) {
+                    if (!strategyConfigService.isQueueEnabled()) {
+                        log.info("排队功能已关闭, 无可用坐席, 转留言, sessionId={}", session.getId());
+                        messageClient.sendGroupText(session.getAiAccountId(), session.getGroupId(),
+                                "当前暂无人工客服在线，已为您记录留言，请稍候～");
+                        sessionService.close(session.getId(), "SYSTEM", "NO_AGENT_LEAVE_MSG");
+                        return;
+                    }
                     sessionService.markWaiting(session, reason);
                     waitQueueService.enqueue(session);
                     int position = waitQueueService.position(session).intValue();

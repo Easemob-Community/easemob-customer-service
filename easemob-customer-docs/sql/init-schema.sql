@@ -194,7 +194,7 @@ INSERT INTO cs_group (name, type, status) VALUES
 ON DUPLICATE KEY UPDATE name = name;
 
 INSERT INTO cs_assignment_strategy (scope, group_id, config_json) VALUES
-('GLOBAL', NULL, '{"defaultStrategy":"FAMILIAR_FIRST","familiarValidDays":30,"queueLimit":50,"noAgentPolicy":"QUEUE_WITH_AI","maxSessionsPerAgent":5,"groupOverrides":[]}')
+('GLOBAL', NULL, '{"defaultStrategy":"FAMILIAR_FIRST","familiarValidDays":30,"queueLimit":50,"noAgentPolicy":"QUEUE_WITH_AI","maxSessionsPerAgent":5,"queueEnabled":true,"groupOverrides":[]}')
 ON DUPLICATE KEY UPDATE config_json = VALUES(config_json);
 
 INSERT INTO cs_transfer_word (word, status) VALUES
