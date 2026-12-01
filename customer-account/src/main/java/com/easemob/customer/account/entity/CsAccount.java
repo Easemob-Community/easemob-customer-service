@@ -19,6 +19,7 @@ public class CsAccount {
     private Long groupId;
     private String nickname;
     private String avatar;
+    private String role;
     private Integer maxSessions;
     private Integer status;
     private String extJson;

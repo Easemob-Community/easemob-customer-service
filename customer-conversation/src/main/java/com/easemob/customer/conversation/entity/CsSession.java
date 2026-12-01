@@ -19,6 +19,7 @@ public class CsSession {
     private String agentAccountId;
     private String status;
     private String currentHandlerType;
+    private String scene;
     private String channel;
     private Long skillGroupId;
     private String transferReason;

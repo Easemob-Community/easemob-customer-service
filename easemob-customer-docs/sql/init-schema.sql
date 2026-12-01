@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS cs_account (
     group_id      BIGINT       DEFAULT NULL,
     nickname      VARCHAR(64),
     avatar        VARCHAR(255),
+    role          VARCHAR(16)  DEFAULT 'SUPPORT' COMMENT '坐席角色 SUPPORT/TECH/AFTERSALE',
     max_sessions  INT          DEFAULT 5 COMMENT '坐席接待上限',
     status        TINYINT      NOT NULL DEFAULT 1,
     ext_json      JSON         DEFAULT NULL,
@@ -43,10 +44,11 @@ CREATE TABLE IF NOT EXISTS cs_session (
     id                   BIGINT PRIMARY KEY AUTO_INCREMENT,
     group_id             VARCHAR(64) NOT NULL COMMENT '环信群组ID',
     user_account_id      VARCHAR(64) NOT NULL,
-    ai_account_id        VARCHAR(64) NOT NULL,
+    ai_account_id        VARCHAR(64) DEFAULT NULL COMMENT '专属客服场景可为空',
     agent_account_id     VARCHAR(64) DEFAULT NULL,
     status               VARCHAR(16) NOT NULL DEFAULT 'CREATED',
     current_handler_type VARCHAR(8)  NOT NULL DEFAULT 'AI',
+    scene                VARCHAR(16) NOT NULL DEFAULT 'ONE_TO_ONE' COMMENT 'ONE_TO_ONE/COLLABORATIVE/DEDICATED',
     channel              VARCHAR(16),
     skill_group_id       BIGINT,
     transfer_reason      VARCHAR(32) DEFAULT NULL,
@@ -56,7 +58,7 @@ CREATE TABLE IF NOT EXISTS cs_session (
     close_reason         VARCHAR(32),
     create_time          DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     update_time          DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    UNIQUE KEY uk_group (group_id),
+    KEY idx_group (group_id),
     KEY idx_user_status (user_account_id, status),
     KEY idx_last_msg (status, last_msg_time)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='会话表';
@@ -75,6 +77,18 @@ CREATE TABLE IF NOT EXISTS cs_message (
     UNIQUE KEY uk_msg (msg_id),
     KEY idx_session (session_id, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='消息记录';
+
+-- 会话协作成员（多人协同客服）
+CREATE TABLE IF NOT EXISTS cs_session_member (
+    id          BIGINT PRIMARY KEY AUTO_INCREMENT,
+    session_id  BIGINT      NOT NULL,
+    agent_id    VARCHAR(64) NOT NULL COMMENT '受邀坐席环信ID',
+    role        VARCHAR(16) DEFAULT 'SUPPORT' COMMENT 'SUPPORT/TECH/AFTERSALE',
+    invited_by  VARCHAR(64) COMMENT '邀请人环信ID',
+    create_time DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uk_session_agent (session_id, agent_id),
+    KEY idx_session (session_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='会话协作成员';
 
 -- 熟客关系
 CREATE TABLE IF NOT EXISTS cs_familiar_relation (
@@ -185,6 +199,38 @@ CREATE TABLE IF NOT EXISTS cs_stat_daily (
     UNIQUE KEY uk_date_agent (stat_date, agent_id),
     KEY idx_date (stat_date)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='日统计';
+
+-- 固定服务团队（专属客户服务）
+CREATE TABLE IF NOT EXISTS cs_service_team (
+    id          BIGINT PRIMARY KEY AUTO_INCREMENT,
+    name        VARCHAR(64) NOT NULL,
+    status      TINYINT    NOT NULL DEFAULT 1,
+    create_time DATETIME   NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_status (status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='固定服务团队';
+
+-- 固定服务团队成员
+CREATE TABLE IF NOT EXISTS cs_service_team_member (
+    id          BIGINT PRIMARY KEY AUTO_INCREMENT,
+    team_id     BIGINT      NOT NULL,
+    agent_id    VARCHAR(64) NOT NULL COMMENT '坐席环信ID',
+    role        VARCHAR(16) NOT NULL DEFAULT 'SUPPORT' COMMENT '服务团队角色：客户经理/技术支持/客服',
+    create_time DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uk_team_agent (team_id, agent_id),
+    KEY idx_team (team_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='固定服务团队成员';
+
+-- 专属客户绑定（VIP 客户 -> 固定服务团队 -> 固定支持群）
+CREATE TABLE IF NOT EXISTS cs_vip_customer (
+    id          BIGINT PRIMARY KEY AUTO_INCREMENT,
+    user_id     VARCHAR(64) NOT NULL COMMENT '客户环信ID',
+    team_id     BIGINT      NOT NULL,
+    group_id    VARCHAR(64) NOT NULL COMMENT '固定支持群环信群组ID',
+    status      TINYINT    NOT NULL DEFAULT 1,
+    create_time DATETIME   NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uk_user (user_id),
+    KEY idx_team (team_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='专属客户绑定';
 
 -- 初始数据
 INSERT INTO cs_group (name, type, status) VALUES

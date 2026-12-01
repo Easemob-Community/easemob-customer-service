@@ -1,6 +1,12 @@
-# 05 · 移动端开发文档 — easemob-customer-app
+# 05 · 移动端开发文档 — easemob-customer-app（v2）
 
 > Flutter 双端（iOS / Android）客服 App。功能与 Web 访客端对齐：发起会话、AI 应答、转人工、评价。
+
+> **v2 变更**：
+> - `SessionState` 增加 `scene` / `teamName` / `members`（`store/session_state.dart`）。
+> - `session_provider.dart`：`start` 保存场景与团队信息，新增 `onInvited` 与 `_resolveSenderName`（协作/团队坐席昵称解析）。
+> - `ChatMessage` 增加 `senderName`；`message_listener.dart` 注册时传入 `senderNameResolver` 与 `onInvited`，处理 `INVITED` 事件与多成员昵称。
+> - `chat_page.dart`：专属客户展示「我的支持群」标题与团队成员；`message_bubble.dart` 展示 `senderName`。
 
 ## 1. 技术栈与工程结构
 

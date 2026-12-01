@@ -1,4 +1,10 @@
-# 02 · 服务端开发文档 — easemob-customer-service
+# 02 · 服务端开发文档 — easemob-customer-service（v2）
+
+> **v2 变更**：新增两大客服场景（多人协同、专属客户）的服务端能力。核心变更：
+> - 枚举：新增 `AgentRole`（`SUPPORT/TECH/AFTERSALE/MANAGER`）、`SceneType`（`ONE_TO_ONE/COLLABORATIVE/DEDICATED`），位于 `customer-common/.../enums/`。
+> - 表：`cs_account` 增 `role`；`cs_session` 增 `scene` 且 `ai_account_id` 可空；新增 `cs_session_member`、`cs_service_team`、`cs_service_team_member`、`cs_vip_customer`（见 06 文档与 `sql/init-schema.sql`）。
+> - 服务：`CustomerService`（固定团队 + VIP 客户绑定，创建固定支持群）、`CollaborationService`（邀请坐席入群协作），位于 `customer-conversation/.../service/`；`SessionService.start` 增加专属客户识别与 `scene` 标记。
+> - 接口：`TeamAdminController`（`/admin/team/**`）、`VipCustomerAdminController`（`/admin/vip/**`）、`WorkbenchController` 增 `/admin/workbench/invite` 与 `/admin/workbench/invitable-agents`。
 
 ## 1. 工程概览
 

@@ -13,6 +13,8 @@ import com.easemob.customer.conversation.entity.CsMessage;
 import com.easemob.customer.conversation.entity.CsSession;
 import com.easemob.customer.conversation.mapper.MessageMapper;
 import com.easemob.customer.conversation.mapper.SessionMapper;
+import com.easemob.customer.conversation.mapper.SessionMemberMapper;
+import com.easemob.customer.conversation.service.CollaborationService;
 import com.easemob.customer.conversation.service.SessionService;
 import com.easemob.customer.easemob.client.EasemobMessageClient;
 import lombok.RequiredArgsConstructor;
@@ -29,9 +31,11 @@ public class WorkbenchController {
     private final AccountService accountService;
     private final SessionService sessionService;
     private final SessionMapper sessionMapper;
+    private final SessionMemberMapper sessionMemberMapper;
     private final MessageMapper messageMapper;
     private final EasemobMessageClient messageClient;
     private final WaitQueueService waitQueueService;
+    private final CollaborationService collaborationService;
 
     private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("HH:mm");
 
@@ -151,6 +155,45 @@ public class WorkbenchController {
         return R.ok();
     }
 
+    @PostMapping("/invite")
+    public R<Void> invite(@RequestBody Map<String, Object> body) {
+        Long sessionId = Long.valueOf(body.getOrDefault("sessionId", "0").toString());
+        String inviteeAgentId = body.getOrDefault("agentId", "").toString();
+        collaborationService.invite(sessionId, currentUserId(), inviteeAgentId);
+        return R.ok();
+    }
+
+    @GetMapping("/invitable-agents")
+    public R<List<Map<String, Object>>> invitableAgents(@RequestParam Long sessionId) {
+        String currentAgent = currentUserId();
+        CsSession session = sessionMapper.selectById(sessionId);
+        if (session == null) {
+            throw new BizException(4003, "会话不存在");
+        }
+        Set<String> joinedIds = new HashSet<>();
+        if (session.getAgentAccountId() != null) {
+            joinedIds.add(session.getAgentAccountId());
+        }
+        sessionMemberMapper.selectBySessionId(sessionId).forEach(m -> joinedIds.add(m.getAgentId()));
+
+        List<Map<String, Object>> data = new ArrayList<>();
+        for (String agentId : accountService.onlineAgentIds()) {
+            if (agentId.equals(currentAgent) || joinedIds.contains(agentId)) {
+                continue;
+            }
+            Optional<CsAccount> agent = accountService.findAgent(agentId);
+            if (agent.isEmpty()) {
+                continue;
+            }
+            Map<String, Object> map = new LinkedHashMap<>();
+            map.put("agentId", agentId);
+            map.put("nickname", agent.get().getNickname());
+            map.put("role", agent.get().getRole());
+            data.add(map);
+        }
+        return R.ok(data);
+    }
+
     @GetMapping("/user/{userId}")
     public R<Map<String, Object>> userProfile(@PathVariable String userId) {
         return R.ok(Collections.emptyMap());
@@ -169,6 +212,7 @@ public class WorkbenchController {
         map.put("aiAccountId", s.getAiAccountId());
         map.put("status", s.getStatus());
         map.put("handlerType", s.getCurrentHandlerType());
+        map.put("scene", s.getScene());
         map.put("agentAccountId", s.getAgentAccountId());
         map.put("lastMsgTime", s.getLastMsgTime() != null ? s.getLastMsgTime().format(TIME_FMT) : "");
         return map;

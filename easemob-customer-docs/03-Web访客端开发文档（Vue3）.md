@@ -1,6 +1,11 @@
-# 03 · Web 访客端开发文档 — easemob-customer-web
+# 03 · Web 访客端开发文档 — easemob-customer-web（v2）
 
 > 面向业务站点/落地页嵌入的访客聊天端：Vue 3 + TypeScript + Vite，既可独立部署为 H5 客服页，也可打包为嵌入式聊天 Widget（一行脚本接入）。
+
+> **v2 变更**：
+> - `SessionInfo` 增加 `scene` / `teamName` / `members`（`src/types/index.ts`）；`store/session.ts` 在 `start` 时保存并处理 `INVITED` 事件（把受邀坐席加入 `members`）。
+> - `sdk/easemob.ts`：`normalize` 依据 `members` 判定协作坐席消息为 `AGENT` 并填充 `senderName`；新增 `ext.bizType=INVITED` 事件处理。
+> - `views/ChatPage.vue`：按 `scene` 展示标题（`DEDICATED` 显示「我的支持群」）、专属客户时展示服务团队成员；`MessageItem` 展示多成员昵称。
 
 ## 1. 技术栈与工程结构
 

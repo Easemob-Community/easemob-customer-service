@@ -1,9 +1,11 @@
 package com.easemob.customer.conversation.service;
 
 import com.easemob.customer.account.entity.CsAccount;
+import com.easemob.customer.account.entity.CsVipCustomer;
 import com.easemob.customer.account.service.AccountService;
 import com.easemob.customer.common.constant.RedisKeyConstant;
 import com.easemob.customer.common.enums.HandlerType;
+import com.easemob.customer.common.enums.SceneType;
 import com.easemob.customer.common.enums.SessionStatus;
 import com.easemob.customer.common.exception.BizException;
 import com.easemob.customer.common.util.IdUtil;
@@ -21,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 
 @Slf4j
 @Service
@@ -29,6 +32,7 @@ public class SessionService {
 
     private final SessionMapper sessionMapper;
     private final AccountService accountService;
+    private final CustomerService customerService;
     private final EasemobGroupClient groupClient;
     private final EasemobMessageClient messageClient;
     private final StringRedisTemplate redis;
@@ -40,7 +44,15 @@ public class SessionService {
         CsSession existing = sessionMapper.selectActiveByUser(req.getUserId());
         if (existing != null) {
             log.info("复用已有会话, sessionId={}, status={}", existing.getId(), existing.getStatus());
-            return StartSessionResp.of(existing);
+            StartSessionResp resp = StartSessionResp.of(existing);
+            if (SceneType.DEDICATED.name().equals(existing.getScene())) {
+                fillDedicatedTeam(resp, req.getUserId());
+            }
+            return resp;
+        }
+        CsVipCustomer vip = customerService.findVipByUserId(req.getUserId());
+        if (vip != null) {
+            return startDedicated(req, vip);
         }
         CsAccount ai = accountService.pickAiAccount(req.getAiGroupIdOrDefault());
         log.info("已选取AI坐席, userId={}, pickedAi={}", req.getUserId(), ai.getEasemobId());
@@ -52,6 +64,7 @@ public class SessionService {
         session.setAiAccountId(ai.getEasemobId());
         session.setStatus(SessionStatus.AI_SERVING.name());
         session.setCurrentHandlerType(HandlerType.AI.name());
+        session.setScene(SceneType.ONE_TO_ONE.name());
         session.setChannel(req.getChannel());
         session.setSkillGroupId(req.getSkillGroupId());
         session.setFailCount(0);
@@ -72,6 +85,47 @@ public class SessionService {
                 .build();
     }
 
+    private void fillDedicatedTeam(StartSessionResp resp, String userId) {
+        CsVipCustomer vip = customerService.findVipByUserId(userId);
+        if (vip == null) {
+            return;
+        }
+        Map<String, Object> team = customerService.teamDetail(vip.getTeamId());
+        resp.setTeamId(vip.getTeamId());
+        resp.setTeamName(team.get("teamName") != null ? team.get("teamName").toString() : "");
+        resp.setMembers((List<Map<String, Object>>) team.get("members"));
+    }
+
+    @Transactional
+    public StartSessionResp startDedicated(StartSessionReq req, CsVipCustomer vip) {
+        log.info("专属客户会话, userId={}, teamId={}, groupId={}", req.getUserId(), vip.getTeamId(), vip.getGroupId());
+        CsSession session = new CsSession();
+        session.setGroupId(vip.getGroupId());
+        session.setUserAccountId(req.getUserId());
+        session.setStatus(SessionStatus.HUMAN_SERVING.name());
+        session.setCurrentHandlerType(HandlerType.HUMAN.name());
+        session.setScene(SceneType.DEDICATED.name());
+        session.setChannel(req.getChannel());
+        session.setFailCount(0);
+        session.setLastMsgTime(LocalDateTime.now());
+        sessionMapper.insert(session);
+        redis.opsForValue().set(RedisKeyConstant.currentSessionKey(req.getUserId()), String.valueOf(session.getId()));
+        Map<String, Object> team = customerService.teamDetail(vip.getTeamId());
+        log.info("创建专属客服会话成功, sessionId={}, groupId={}, scene={}",
+                session.getId(), session.getGroupId(), session.getScene());
+        return StartSessionResp.builder()
+                .sessionId(session.getId())
+                .groupId(session.getGroupId())
+                .status(session.getStatus())
+                .handlerType(session.getCurrentHandlerType())
+                .scene(SceneType.DEDICATED.name())
+                .teamId(vip.getTeamId())
+                .teamName(team.get("teamName") != null ? team.get("teamName").toString() : "")
+                .members((List<Map<String, Object>>) team.get("members"))
+                .welcome("您好，欢迎回到您的专属支持群～")
+                .build();
+    }
+
     @Transactional
     public void close(Long sessionId, String by, String reason) {
         CsSession s = sessionMapper.selectById(sessionId);
@@ -87,17 +141,21 @@ public class SessionService {
             accountService.decrLoad(s.getAgentAccountId());
         }
         redis.delete(RedisKeyConstant.currentSessionKey(s.getUserAccountId()));
+        String from = s.getAiAccountId() != null ? s.getAiAccountId()
+                : (s.getAgentAccountId() != null ? s.getAgentAccountId() : "system");
         try {
-            messageClient.sendGroupText(s.getAiAccountId(), s.getGroupId(),
+            messageClient.sendGroupText(from, s.getGroupId(),
                     "本次会话已结束，感谢您的咨询。欢迎为本次服务评分～",
                     java.util.Map.of("bizType", "CLOSED"));
         } catch (Exception e) {
             log.warn("send close message failed, sessionId={}", sessionId, e);
         }
-        try {
-            groupClient.dismissGroup(s.getGroupId());
-        } catch (Exception e) {
-            log.warn("dismiss group failed, sessionId={}, groupId={}", sessionId, s.getGroupId(), e);
+        if (!SceneType.DEDICATED.name().equals(s.getScene())) {
+            try {
+                groupClient.dismissGroup(s.getGroupId());
+            } catch (Exception e) {
+                log.warn("dismiss group failed, sessionId={}, groupId={}", sessionId, s.getGroupId(), e);
+            }
         }
     }
 
